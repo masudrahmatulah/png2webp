@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PNG to WEBP Converter</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --accent: #38bdf8;
+    --accent-dark: #0ea5e9;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --border: #334155;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 40px 16px;
+  }
+  .app {
+    width: 100%;
+    max-width: 760px;
+  }
+  h1 {
+    text-align: center;
+    font-size: 1.8rem;
+    margin-bottom: 4px;
+  }
+  p.subtitle {
+    text-align: center;
+    color: var(--muted);
+    margin-top: 0;
+    margin-bottom: 28px;
+  }
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 14px;
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    background: var(--panel);
+  }
+  .dropzone.dragover {
+    border-color: var(--accent);
+    background: #1e293b;
+  }
+  .dropzone p {
+    margin: 8px 0 0;
+    color: var(--muted);
+  }
+  .dropzone strong {
+    color: var(--accent);
+  }
+  input[type="file"] {
+    display: none;
+  }
+  .controls {
+    margin-top: 24px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    display: none;
+  }
+  .controls.show {
+    display: block;
+  }
+  .quality-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .quality-row label {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+  .quality-value {
+    min-width: 48px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  button.convert-all {
+    width: 100%;
+    background: var(--accent);
+    color: #0f172a;
+    border: none;
+    border-radius: 10px;
+    padding: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  button.convert-all:hover {
+    background: var(--accent-dark);
+  }
+  button.convert-all:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .file-list {
+    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .file-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .file-card img {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 8px;
+    background: #0f172a;
+  }
+  .file-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .file-name {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-meta {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .file-status {
+    font-size: 0.85rem;
+    color: var(--accent);
+  }
+  .download-btn {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .download-btn:hover {
+    background: var(--accent);
+    color: #0f172a;
+  }
+  .download-btn[disabled] {
+    opacity: 0.4;
+    pointer-events: none;
+  }
+  .remove-btn {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 1.1rem;
+    padding: 4px 8px;
+  }
+  .remove-btn:hover {
+    color: #f87171;
+  }
+  .footer-note {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 32px;
+  }
+  .top-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 10px;
+  }
+  .download-all-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .download-all-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>PNG → WEBP Converter</h1>
+  <p class="subtitle">Konversi gambar PNG ke WEBP langsung di browser — tanpa upload ke server.</p>
+
+  <div class="dropzone" id="dropzone">
+    <p><strong>Klik untuk pilih file</strong> atau seret & lepas gambar PNG di sini</p>
+    <p>Mendukung banyak file sekaligus</p>
+    <input type="file" id="fileInput" accept="image/png" multiple>
+  </div>
+
+  <div class="controls" id="controls">
+    <div class="quality-row">
+      <label for="quality">Kualitas WEBP</label>
+      <input type="range" id="quality" min="1" max="100" value="80">
+      <span class="quality-value" id="qualityValue">80%</span>
+    </div>
+    <button class="convert-all" id="convertAllBtn">Konversi Semua</button>
+  </div>
+
+  <div class="top-actions" id="topActions" style="display:none;">
+    <button class="download-all-btn" id="downloadAllBtn">Unduh Semua (.zip tidak tersedia — unduh satu per satu)</button>
+  </div>
+
+  <div class="file-list" id="fileList"></div>
+
+  <p class="footer-note">Semua proses konversi berjalan lokal di perangkat Anda menggunakan Canvas API. Tidak ada gambar yang dikirim ke server manapun.</p>
+</div>
+
+<script>
+(function () {
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const controls = document.getElementById('controls');
+  const qualitySlider = document.getElementById('quality');
+  const qualityValue = document.getElementById('qualityValue');
+  const convertAllBtn = document.getElementById('convertAllBtn');
+  const fileList = document.getElementById('fileList');
+  const topActions = document.getElementById('topActions');
+  const downloadAllBtn = document.getElementById('downloadAllBtn');
+
+  let items = [];
+  let idCounter = 0;
+
+  qualitySlider.addEventListener('input', () => {
+    qualityValue.textContent = qualitySlider.value + '%';
+  });
+
+  dropzone.addEventListener('click', () => fileInput.click());
+
+  dropzone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropzone.classList.add('dragover');
+  });
+
+  dropzone.addEventListener('dragleave', () => {
+    dropzone.classList.remove('dragover');
+  });
+
+  dropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+  });
+
+  fileInput.addEventListener('change', () => {
+    handleFiles(fileInput.files);
+    fileInput.value = '';
+  });
+
+  function handleFiles(fileListInput) {
+    const files = Array.from(fileListInput).filter(f => f.type === 'image/png' || f.name.toLowerCase().endsWith('.png'));
+    if (files.length === 0) return;
+
+    files.forEach(file => {
+      const item = {
+        id: idCounter++,
+        file,
+        status: 'pending',
+        webpBlob: null,
+        webpUrl: null,
+        originalUrl: URL.createObjectURL(file)
+      };
+      items.push(item);
+      renderItem(item);
+    });
+
+    controls.classList.add('show');
+  }
+
+  function renderItem(item) {
+    const card = document.createElement('div');
+    card.className = 'file-card';
+    card.id = 'card-' + item.id;
+
+    card.innerHTML = `
+      <img src="${item.originalUrl}" alt="preview">
+      <div class="file-info">
+        <div class="file-name">${escapeHtml(item.file.name)}</div>
+        <div class="file-meta">${formatBytes(item.file.size)} <span class="status-text"> · Menunggu konversi</span></div>
+      </div>
+      <button class="download-btn" disabled>Unduh</button>
+      <button class="remove-btn" title="Hapus">✕</button>
+    `;
+
+    const downloadBtn = card.querySelector('.download-btn');
+    const removeBtn = card.querySelector('.remove-btn');
+
+    downloadBtn.addEventListener('click', () => {
+      if (item.webpUrl) {
+        const a = document.createElement('a');
+        a.href = item.webpUrl;
+        a.download = item.file.name.replace(/\.png$/i, '') + '.webp';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    });
+
+    removeBtn.addEventListener('click', () => {
+      items = items.filter(i => i.id !== item.id);
+      card.remove();
+      URL.revokeObjectURL(item.originalUrl);
+      if (item.webpUrl) URL.revokeObjectURL(item.webpUrl);
+      if (items.length === 0) {
+        controls.classList.remove('show');
+        topActions.style.display = 'none';
+      }
+    });
+
+    item._downloadBtn = downloadBtn;
+    item._statusText = card.querySelector('.status-text');
+
+    fileList.appendChild(card);
+  }
+
+  convertAllBtn.addEventListener('click', async () => {
+    convertAllBtn.disabled = true;
+    convertAllBtn.textContent = 'Mengonversi...';
+
+    const quality = Number(qualitySlider.value) / 100;
+
+    for (const item of items) {
+      if (item.status === 'done') continue;
+      item._statusText.textContent = ' · Mengonversi...';
+      try {
+        const blob = await convertToWebp(item.file, quality);
+        item.webpBlob = blob;
+        item.webpUrl = URL.createObjectURL(blob);
+        item.status = 'done';
+        item._statusText.textContent = ` · Selesai (${formatBytes(blob.size)})`;
+        item._downloadBtn.disabled = false;
+      } catch (err) {
+        item.status = 'error';
+        item._statusText.textContent = ' · Gagal: ' + err.message;
+      }
+    }
+
+    convertAllBtn.disabled = false;
+    convertAllBtn.textContent = 'Konversi Semua';
+
+    if (items.some(i => i.status === 'done')) {
+      topActions.style.display = 'flex';
+    }
+  });
+
+  downloadAllBtn.addEventListener('click', () => {
+    items.filter(i => i.status === 'done').forEach((item, idx) => {
+      setTimeout(() => {
+        const a = document.createElement('a');
+        a.href = item.webpUrl;
+        a.download = item.file.name.replace(/\.png$/i, '') + '.webp';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, idx * 300);
+    });
+  });
+
+  function convertToWebp(file, quality) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob((blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error('Konversi tidak didukung di browser ini'));
+          }
+        }, 'image/webp', quality);
+      };
+      img.onerror = () => reject(new Error('Gagal memuat gambar'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+})();
+</script>
+</body>
+</html>
