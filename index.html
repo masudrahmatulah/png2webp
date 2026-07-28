@@ -230,7 +230,7 @@
   </div>
 
   <div class="top-actions" id="topActions" style="display:none;">
-    <button class="download-all-btn" id="downloadAllBtn">Unduh Semua (.zip tidak tersedia — unduh satu per satu)</button>
+    <button class="download-all-btn" id="downloadAllBtn">Unduh Semua (.zip)</button>
   </div>
 
   <div class="file-list" id="fileList"></div>
@@ -375,17 +375,41 @@
     }
   });
 
-  downloadAllBtn.addEventListener('click', () => {
-    items.filter(i => i.status === 'done').forEach((item, idx) => {
-      setTimeout(() => {
-        const a = document.createElement('a');
-        a.href = item.webpUrl;
-        a.download = item.file.name.replace(/\.png$/i, '') + '.webp';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }, idx * 300);
-    });
+  downloadAllBtn.addEventListener('click', async () => {
+    const doneItems = items.filter(i => i.status === 'done');
+    if (doneItems.length === 0) return;
+
+    downloadAllBtn.disabled = true;
+    const originalLabel = downloadAllBtn.textContent;
+    downloadAllBtn.textContent = 'Membuat ZIP...';
+
+    try {
+      const usedNames = new Set();
+      const entries = doneItems.map(item => {
+        const baseName = item.file.name.replace(/\.png$/i, '') + '.webp';
+        let name = baseName;
+        let counter = 1;
+        while (usedNames.has(name)) {
+          name = baseName.replace(/\.webp$/i, '') + ` (${counter}).webp`;
+          counter++;
+        }
+        usedNames.add(name);
+        return { name, blob: item.webpBlob };
+      });
+
+      const zipBlob = await createZipBlob(entries);
+      const zipUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = zipUrl;
+      a.download = 'converted-webp.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 4000);
+    } finally {
+      downloadAllBtn.disabled = false;
+      downloadAllBtn.textContent = originalLabel;
+    }
   });
 
   function convertToWebp(file, quality) {
@@ -414,6 +438,111 @@
     if (bytes < 1024) return bytes + ' B';
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  // --- Minimal ZIP writer (STORE method, no compression needed since WEBP is already compressed) ---
+  const crcTable = (() => {
+    const table = [];
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 0xFF];
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function toDosTime(date) {
+    return ((date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1)) & 0xFFFF;
+  }
+
+  function toDosDate(date) {
+    return (((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()) & 0xFFFF;
+  }
+
+  async function createZipBlob(entries) {
+    const encoder = new TextEncoder();
+    const now = new Date();
+    const dosTime = toDosTime(now);
+    const dosDate = toDosDate(now);
+
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const entry of entries) {
+      const nameBytes = encoder.encode(entry.name);
+      const data = new Uint8Array(await entry.blob.arrayBuffer());
+      const crc = crc32(data);
+      const size = data.length;
+
+      const localHeader = new Uint8Array(30 + nameBytes.length);
+      const ldv = new DataView(localHeader.buffer);
+      ldv.setUint32(0, 0x04034b50, true);
+      ldv.setUint16(4, 20, true);
+      ldv.setUint16(6, 0, true);
+      ldv.setUint16(8, 0, true);
+      ldv.setUint16(10, dosTime, true);
+      ldv.setUint16(12, dosDate, true);
+      ldv.setUint32(14, crc, true);
+      ldv.setUint32(18, size, true);
+      ldv.setUint32(22, size, true);
+      ldv.setUint16(26, nameBytes.length, true);
+      ldv.setUint16(28, 0, true);
+      localHeader.set(nameBytes, 30);
+
+      localParts.push(localHeader, data);
+
+      const centralHeader = new Uint8Array(46 + nameBytes.length);
+      const cdv = new DataView(centralHeader.buffer);
+      cdv.setUint32(0, 0x02014b50, true);
+      cdv.setUint16(4, 20, true);
+      cdv.setUint16(6, 20, true);
+      cdv.setUint16(8, 0, true);
+      cdv.setUint16(10, 0, true);
+      cdv.setUint16(12, dosTime, true);
+      cdv.setUint16(14, dosDate, true);
+      cdv.setUint32(16, crc, true);
+      cdv.setUint32(20, size, true);
+      cdv.setUint32(24, size, true);
+      cdv.setUint16(28, nameBytes.length, true);
+      cdv.setUint16(30, 0, true);
+      cdv.setUint16(32, 0, true);
+      cdv.setUint16(34, 0, true);
+      cdv.setUint16(36, 0, true);
+      cdv.setUint32(38, 0, true);
+      cdv.setUint32(42, offset, true);
+      centralHeader.set(nameBytes, 46);
+
+      centralParts.push(centralHeader);
+
+      offset += localHeader.length + data.length;
+    }
+
+    const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+    const centralOffset = offset;
+
+    const eocd = new Uint8Array(22);
+    const edv = new DataView(eocd.buffer);
+    edv.setUint32(0, 0x06054b50, true);
+    edv.setUint16(4, 0, true);
+    edv.setUint16(6, 0, true);
+    edv.setUint16(8, entries.length, true);
+    edv.setUint16(10, entries.length, true);
+    edv.setUint32(12, centralSize, true);
+    edv.setUint32(16, centralOffset, true);
+    edv.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
   }
 
   function escapeHtml(str) {
